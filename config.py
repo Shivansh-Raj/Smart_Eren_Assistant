@@ -35,14 +35,25 @@ TESSERACT_CMD = shutil.which("tesseract")
 # e.g. if binary is at D:\Documents\Tesseract\tesseract.exe, set to D:\Documents\Tesseract
 _tessdata_prefix: str | None = None
 if TESSERACT_CMD:
-    _tess_parent = pathlib.Path(TESSERACT_CMD).parent
-    if (_tess_parent / "tessdata").is_dir():
-        _tessdata_prefix = str(_tess_parent)
+    _tessdata_dir = pathlib.Path(TESSERACT_CMD).parent / "tessdata"
+    if _tessdata_dir.is_dir():
+        _tessdata_prefix = str(_tessdata_dir)  # must point TO tessdata/, not its parent
 TESSDATA_PREFIX: str | None = _tessdata_prefix
 
 # --- Voice input ---
-VOICE_ENABLED = False  # flip to True once you've installed a Vosk model (see README)
-VOSK_MODEL_PATH = "models/vosk-model-small-en-us-0.15"
+VOICE_ENABLED = True  # faster-whisper downloads its model automatically on first use
+
+# Whisper model size. Larger = more accurate but slower to load and transcribe.
+#   tiny.en  (~39 MB)  — fastest, lowest accuracy
+#   base.en  (~74 MB)  — good balance for command recognition  ← default
+#   small.en (~244 MB) — noticeably better, still runs on CPU
+#   medium.en (~769 MB)— near-perfect, heavier
+WHISPER_MODEL_SIZE = "base.en"
+
+# Input device index for PyAudio capture.
+# None = auto-detect at startup by measuring live signal across all real mics.
+# Override with an int (e.g. VOICE_DEVICE = 11) to skip auto-detection.
+VOICE_DEVICE: int | None = None
 
 # --- Timing (seconds) ---
 APP_LAUNCH_WAIT = 1.2      # time to wait for an app to open before pasting

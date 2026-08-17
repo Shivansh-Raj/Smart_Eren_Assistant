@@ -9,10 +9,19 @@ pytesseract==0.3.13
 # NOTE: pytesseract is just a wrapper. You must also install the Tesseract
 # OCR ENGINE itself separately (see README.md) — it's a system binary, not a pip package.
 
-# Voice input (optional, fully offline)
-SpeechRecognition==3.10.4
-vosk==0.3.45
-sounddevice==0.4.7
+# Voice input (offline, high accuracy)
+faster-whisper==1.2.1  # ASR backend — downloads model automatically on first run
+pyaudio==0.2.14        # mic capture on Windows
+sounddevice==0.4.7     # kept for device listing utility
+
+# Legacy (kept in case you want to revert to Vosk)
+# SpeechRecognition==3.10.4
+# vosk==0.3.45
 
 # Windows-specific app/window control (only needed on Windows)
 pywin32==312; platform_system == "Windows"
+
+numpy
+
+# V2 — LLM orchestration (local, free via Ollama)
+ollama==0.6.2
