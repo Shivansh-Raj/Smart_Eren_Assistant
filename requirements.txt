@@ -1,0 +1,18 @@
+# Core
+pyperclip==1.8.2
+pyautogui==0.9.54
+mss==9.0.1
+Pillow==10.4.0
+
+# OCR (local, free)
+pytesseract==0.3.13
+# NOTE: pytesseract is just a wrapper. You must also install the Tesseract
+# OCR ENGINE itself separately (see README.md) — it's a system binary, not a pip package.
+
+# Voice input (optional, fully offline)
+SpeechRecognition==3.10.4
+vosk==0.3.45
+sounddevice==0.4.7
+
+# Windows-specific app/window control (only needed on Windows)
+pywin32==312; platform_system == "Windows"
