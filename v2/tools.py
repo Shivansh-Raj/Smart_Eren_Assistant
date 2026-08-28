@@ -304,11 +304,53 @@ def tool_set_clipboard(args: dict) -> dict:
     return {"success": True}
 
 
-def tool_ask_user(args: dict) -> dict:
+def tool_ask_user(args: dict, ask_fn=None) -> dict:
     question = args["question"]
-    print(f"\n[Agent asks] {question}")
-    answer = input("Your answer: ").strip()
-    return {"answer": answer}
+    if ask_fn:
+        answer = ask_fn(question)
+    else:
+        print(f"\n[Agent asks] {question}")
+        answer = input("Your answer: ").strip()
+    return {"answer": answer or ""}
+
+
+def tool_select_region_and_copy(args: dict, region_fn=None) -> dict:
+    """
+    Let the user drag to select a region, OCR it, copy to clipboard.
+    If paste_to is given, also open/focus that app and paste with Ctrl+V.
+    """
+    paste_to = args.get("paste_to", "").strip()
+
+    # 1. Get the region result (either via GUI callback or direct Tkinter)
+    if region_fn:
+        result = region_fn()
+    else:
+        try:
+            from actions.screen_capture import select_region, capture_region
+            region = select_region()
+            if region is None:
+                return {"success": False, "error": "User cancelled"}
+            img  = capture_region(region)
+            text = ocr_engine.extract_text(img).strip()
+            if not text:
+                return {"success": False, "error": "No text found in region"}
+            clipboard_utils.copy_to_clipboard(text)
+            result = {"success": True, "text": text, "chars": len(text)}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    if not result.get("success"):
+        return result
+
+    # 2. Optionally open/focus target app and paste
+    if paste_to:
+        try:
+            app_control.open_app_and_paste(paste_to)
+            result["pasted_to"] = paste_to
+        except Exception as e:
+            result["paste_error"] = str(e)
+
+    return result
 
 
 # ─── Dispatch table ───────────────────────────────────────────────────────────
@@ -332,18 +374,26 @@ _REGISTRY: dict[str, Any] = {
     "find_file":            tool_find_file,
     "list_recent_files":    tool_list_recent_files,
     "read_file":            tool_read_file,
-    "get_clipboard":        tool_get_clipboard,
-    "set_clipboard":        tool_set_clipboard,
-    "ask_user":             tool_ask_user,
+    "get_clipboard":              tool_get_clipboard,
+    "set_clipboard":              tool_set_clipboard,
+    "ask_user":                   tool_ask_user,
+    "select_region_and_copy":     tool_select_region_and_copy,
 }
 
 
-def execute_tool(name: str, args: dict, confirm_fn: Callable | None = None) -> dict:
+def execute_tool(name: str, args: dict,
+                 confirm_fn: Callable | None = None,
+                 ask_fn: Callable | None = None,
+                 region_fn: Callable | None = None) -> dict:
     fn = _REGISTRY.get(name)
     if fn is None:
         return {"error": f"Unknown tool: {name!r}"}
     if name == "run_command":
         return fn(args, confirm_fn=confirm_fn)
+    if name == "ask_user":
+        return fn(args, ask_fn=ask_fn)
+    if name == "select_region_and_copy":
+        return fn(args, region_fn=region_fn)
     return fn(args)
 
 
@@ -481,5 +531,12 @@ TOOL_SCHEMAS = [
         "name": "ask_user",
         "description": "Ask the user a question and wait for a response. Always call this before any destructive, irreversible, or ambiguous action.",
         "parameters": {"question": "string — the question to ask"},
+    },
+    {
+        "name": "select_region_and_copy",
+        "description": "Let the user drag-select a screen region, OCR it, and copy the text to clipboard. If paste_to is provided, also opens/focuses that app and pastes immediately. Use for any 'copy from region' request — pass paste_to when the user also says 'paste into [app]'.",
+        "parameters": {
+            "paste_to": "string — app name to paste into after copying, e.g. 'notepad'. Leave empty to only copy.",
+        },
     },
 ]

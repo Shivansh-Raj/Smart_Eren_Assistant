@@ -1,18 +1,20 @@
 """
-V2 Local Desktop Agent — entry point.
+V2 Local Desktop Agent — entry point (GUI).
 
 Run:  python v2/main.py
 
-Describe multi-step tasks in plain language (text or voice).
-The agent will observe the screen, plan, act, verify, and report back.
+A Tkinter window opens with a chat area, text input box, and a Voice button.
+Type a task and press Enter (or Send), or click Voice to speak.
 
-Requires Ollama running locally with a vision model pulled:
-  ollama pull llama3.2-vision   # recommended (~7 GB)
+Requires Ollama running locally:
+  ollama pull llama3.2-vision
   ollama serve
 """
 
 import sys
-import os
+import threading
+import tkinter as tk
+from tkinter import scrolledtext
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -26,7 +28,7 @@ _VIRTUAL_KEYWORDS = [
 ]
 
 
-# ─── Mic auto-detection (same logic as V1) ───────────────────────────────────
+# ─── Mic auto-detection ───────────────────────────────────────────────────────
 
 def _detect_mic() -> int | None:
     import struct, math, time, pyaudio
@@ -54,15 +56,15 @@ def _detect_mic() -> int | None:
     for i in candidates:
         d = p.get_device_info_by_index(i)
         try:
-            ch    = min(int(d["maxInputChannels"]), 2)
-            rate  = int(d["defaultSampleRate"])
-            n     = rate // 2
-            s     = p.open(format=pyaudio.paInt16, channels=ch, rate=rate,
-                           input=True, frames_per_buffer=n, input_device_index=i)
-            data  = s.read(n, exception_on_overflow=False)
+            ch   = min(int(d["maxInputChannels"]), 2)
+            rate = int(d["defaultSampleRate"])
+            n    = rate // 2
+            s    = p.open(format=pyaudio.paInt16, channels=ch, rate=rate,
+                          input=True, frames_per_buffer=n, input_device_index=i)
+            data = s.read(n, exception_on_overflow=False)
             s.stop_stream(); s.close()
-            vals  = struct.unpack(str(len(data) // 2) + "h", data)
-            rms   = math.sqrt(sum(x * x for x in vals) / len(vals)) if vals else 0.0
+            vals = struct.unpack(str(len(data) // 2) + "h", data)
+            rms  = math.sqrt(sum(x * x for x in vals) / len(vals)) if vals else 0.0
             if rms > best_rms:
                 best_rms, best_idx, best_name = rms, i, d["name"]
         except Exception:
@@ -74,7 +76,7 @@ def _detect_mic() -> int | None:
     return best_idx
 
 
-# ─── Voice transcription (faster-whisper, same as V1) ────────────────────────
+# ─── Voice transcription ──────────────────────────────────────────────────────
 
 def _load_whisper():
     from faster_whisper import WhisperModel
@@ -92,13 +94,11 @@ def _listen(model, device_index: int | None) -> str:
     stream = p.open(format=pyaudio.paInt16, channels=1, rate=RATE,
                     input=True, frames_per_buffer=CHUNK, input_device_index=device_index)
     try:
-        # calibrate noise floor
         noise = [np.frombuffer(stream.read(CHUNK, exception_on_overflow=False),
                                dtype=np.int16).astype(np.float32)
                  for _ in range(int(0.4 * RATE / CHUNK))]
         threshold = max(float(np.sqrt(np.mean(np.concatenate(noise) ** 2))) * 4, 300)
 
-        print("Listening… (describe your task, then pause)")
         frames, silent, started = [], 0, False
         silence_limit = int(1.5 * RATE / CHUNK)
 
@@ -109,8 +109,6 @@ def _listen(model, device_index: int | None) -> str:
 
             if rms > threshold:
                 started = True; silent = 0; frames.append(data)
-                print(f"\r[{'#' * min(int(rms/threshold*10), 20):<20}] {rms:.0f}  ",
-                      end="", flush=True)
             elif started:
                 frames.append(data); silent += 1
                 if silent >= silence_limit:
@@ -118,7 +116,6 @@ def _listen(model, device_index: int | None) -> str:
 
         if not frames:
             return ""
-        print("\rProcessing…                              ", flush=True)
         audio = np.frombuffer(b"".join(frames), dtype=np.int16).astype(np.float32) / 32768.0
         segs, _ = model.transcribe(audio, language="en", beam_size=5,
                                    condition_on_previous_text=False, vad_filter=True)
@@ -127,7 +124,264 @@ def _listen(model, device_index: int | None) -> str:
         stream.stop_stream(); stream.close(); p.terminate()
 
 
-# ─── Main loop ───────────────────────────────────────────────────────────────
+# ─── GUI ─────────────────────────────────────────────────────────────────────
+
+class AgentGUI:
+    def __init__(self, root: tk.Tk, whisper_model, voice_device):
+        self.root         = root
+        self.whisper      = whisper_model
+        self.voice_device = voice_device
+        self._busy        = False
+
+        root.title("Desktop Agent V2")
+        root.geometry("720x560")
+        root.minsize(500, 400)
+        root.configure(bg="#1e1e1e")
+
+        # ── Chat area ──────────────────────────────────────────────────────
+        self.chat = scrolledtext.ScrolledText(
+            root, state="disabled", wrap=tk.WORD,
+            bg="#1e1e1e", fg="#d4d4d4", insertbackground="white",
+            font=("Consolas", 10), relief=tk.FLAT, bd=0,
+            padx=10, pady=10,
+        )
+        self.chat.pack(fill=tk.BOTH, expand=True, padx=10, pady=(10, 0))
+
+        # colour tags
+        self.chat.tag_config("you",    foreground="#4fc1ff", font=("Consolas", 10, "bold"))
+        self.chat.tag_config("agent",  foreground="#89d185")
+        self.chat.tag_config("step",   foreground="#888888")
+        self.chat.tag_config("error",  foreground="#f48771")
+        self.chat.tag_config("system", foreground="#c586c0")
+
+        # ── Input row ──────────────────────────────────────────────────────
+        bar = tk.Frame(root, bg="#252526")
+        bar.pack(fill=tk.X, padx=10, pady=10)
+
+        self.entry = tk.Entry(
+            bar, font=("Segoe UI", 11),
+            bg="#3c3c3c", fg="#d4d4d4", insertbackground="white",
+            relief=tk.FLAT, bd=6,
+        )
+        self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=4)
+        self.entry.bind("<Return>", self._on_send)
+        self.entry.focus()
+
+        self.send_btn = tk.Button(
+            bar, text="Send", command=self._on_send,
+            bg="#0e639c", fg="white", relief=tk.FLAT,
+            font=("Segoe UI", 10), padx=12, pady=4, cursor="hand2",
+        )
+        self.send_btn.pack(side=tk.LEFT, padx=(6, 0))
+
+        if whisper_model:
+            self.voice_btn = tk.Button(
+                bar, text="🎤 Voice", command=self._on_voice,
+                bg="#3c3c3c", fg="#d4d4d4", relief=tk.FLAT,
+                font=("Segoe UI", 10), padx=12, pady=4, cursor="hand2",
+            )
+            self.voice_btn.pack(side=tk.LEFT, padx=(6, 0))
+        else:
+            self.voice_btn = None
+
+        # ── Status bar ────────────────────────────────────────────────────
+        self.status_var = tk.StringVar(value="Ready")
+        status = tk.Label(
+            root, textvariable=self.status_var,
+            bg="#007acc", fg="white", font=("Segoe UI", 9),
+            anchor="w", padx=10,
+        )
+        status.pack(fill=tk.X, side=tk.BOTTOM)
+
+        self._log("Agent ready. Type a task below and press Send (or Enter).\n", "system")
+        if whisper_model:
+            self._log("Click 🎤 Voice to speak instead.\n", "system")
+        self._log("─" * 60 + "\n", "step")
+
+    # ── helpers ──────────────────────────────────────────────────────────────
+
+    def _log(self, text: str, tag: str = ""):
+        self.chat.config(state="normal")
+        if tag:
+            self.chat.insert(tk.END, text, tag)
+        else:
+            self.chat.insert(tk.END, text)
+        self.chat.config(state="disabled")
+        self.chat.see(tk.END)
+
+    def _set_busy(self, busy: bool, status: str = ""):
+        self._busy = busy
+        state = "disabled" if busy else "normal"
+        self.send_btn.config(state=state)
+        self.entry.config(state=state)
+        if self.voice_btn:
+            self.voice_btn.config(state=state)
+        self.status_var.set(status if busy else "Ready")
+
+    # ── send ─────────────────────────────────────────────────────────────────
+
+    def _on_send(self, _event=None):
+        if self._busy:
+            return
+        task = self.entry.get().strip()
+        if not task:
+            return
+        self.entry.delete(0, tk.END)
+        self._submit(task)
+
+    # ── voice ────────────────────────────────────────────────────────────────
+
+    def _on_voice(self):
+        if self._busy:
+            return
+        self._set_busy(True, "Listening…")
+        if self.voice_btn:
+            self.voice_btn.config(text="🎤 Listening…")
+        threading.Thread(target=self._voice_thread, daemon=True).start()
+
+    def _voice_thread(self):
+        try:
+            task = _listen(self.whisper, self.voice_device)
+        except Exception as e:
+            self.root.after(0, lambda: self._log(f"Voice error: {e}\n", "error"))
+            self.root.after(0, lambda: self._finish_voice(""))
+            return
+        self.root.after(0, lambda: self._finish_voice(task))
+
+    def _finish_voice(self, task: str):
+        if self.voice_btn:
+            self.voice_btn.config(text="🎤 Voice")
+        if task:
+            self._log(f"You (voice): {task}\n", "you")
+            self._submit(task, from_voice=True)
+        else:
+            self._set_busy(False)
+            self._log("(no speech detected)\n", "step")
+
+    # ── run task ─────────────────────────────────────────────────────────────
+
+    def _gui_confirm(self, question: str) -> str:
+        """Yes/no dialog — called from agent thread."""
+        import tkinter.messagebox as mb
+        result = ["no"]
+        done   = threading.Event()
+
+        def ask():
+            answer = mb.askyesno("Agent confirmation", question, parent=self.root)
+            result[0] = "yes" if answer else "no"
+            done.set()
+
+        self.root.after(0, ask)
+        done.wait()
+        return result[0]
+
+    def _gui_select_region(self) -> dict:
+        """Region drag-select on main thread using a Toplevel overlay."""
+        result = [None]
+        done   = threading.Event()
+
+        def do_select():
+            overlay = tk.Toplevel(self.root)
+            overlay.attributes("-fullscreen", True)
+            overlay.attributes("-alpha", 0.25)
+            overlay.attributes("-topmost", True)
+            overlay.configure(bg="gray")
+            overlay.config(cursor="crosshair")
+
+            canvas = tk.Canvas(overlay, bg="gray", highlightthickness=0)
+            canvas.pack(fill="both", expand=True)
+            start = {}
+            rect  = [None]
+
+            def on_press(e):
+                start["x"], start["y"] = e.x, e.y
+                rect[0] = canvas.create_rectangle(e.x, e.y, e.x, e.y,
+                                                   outline="red", width=2)
+            def on_drag(e):
+                if rect[0]:
+                    canvas.coords(rect[0], start["x"], start["y"], e.x, e.y)
+            def on_release(e):
+                x1, y1 = start.get("x", 0), start.get("y", 0)
+                x2, y2 = e.x, e.y
+                overlay.destroy()
+                bbox = (min(x1,x2), min(y1,y2), max(x1,x2), max(y1,y2))
+                if bbox[2]-bbox[0] < 3 or bbox[3]-bbox[1] < 3:
+                    result[0] = {"success": False, "error": "Region too small"}
+                    done.set()
+                    return
+                try:
+                    from actions.screen_capture import capture_region
+                    from actions import ocr_engine, clipboard_utils
+                    img  = capture_region(bbox)
+                    text = ocr_engine.extract_text(img).strip()
+                    if text:
+                        clipboard_utils.copy_to_clipboard(text)
+                        result[0] = {"success": True, "text": text, "chars": len(text)}
+                    else:
+                        result[0] = {"success": False, "error": "No text found"}
+                except Exception as ex:
+                    result[0] = {"success": False, "error": str(ex)}
+                done.set()
+            def on_escape(e):
+                overlay.destroy()
+                result[0] = {"success": False, "error": "Cancelled"}
+                done.set()
+
+            canvas.bind("<ButtonPress-1>",   on_press)
+            canvas.bind("<B1-Motion>",       on_drag)
+            canvas.bind("<ButtonRelease-1>", on_release)
+            overlay.bind("<Escape>",         on_escape)
+
+        self.root.after(0, do_select)
+        done.wait()
+        return result[0] or {"success": False, "error": "Unknown error"}
+
+    def _gui_ask(self, question: str) -> str:
+        """Free-text input dialog — called from agent thread for ask_user tool."""
+        import tkinter.simpledialog as sd
+        result = [""]
+        done   = threading.Event()
+
+        def ask():
+            answer = sd.askstring("Agent question", question, parent=self.root)
+            result[0] = answer or ""
+            done.set()
+
+        self.root.after(0, ask)
+        done.wait()
+        return result[0]
+
+    def _submit(self, task: str, from_voice: bool = False):
+        if not from_voice:
+            self._log(f"\nYou: {task}\n", "you")
+        self._log("  Loading model / taking screenshot…\n", "step")
+        self._set_busy(True, f"Running: {task[:60]}…")
+        threading.Thread(target=self._agent_thread, args=(task,), daemon=True).start()
+
+    def _agent_thread(self, task: str):
+        def on_step(step, tool, args, result):
+            line = f"  [{step:02d}] {tool}\n"
+            self.root.after(0, lambda l=line: self._log(l, "step"))
+
+        try:
+            result = run_task(task, on_step=on_step,
+                              confirm_fn=self._gui_confirm,
+                              ask_fn=self._gui_ask,
+                              region_fn=self._gui_select_region)
+        except Exception as e:
+            result = f"FAILED: {e}"
+
+        self.root.after(0, lambda: self._show_result(result))
+
+    def _show_result(self, result: str):
+        tag = "error" if result.startswith("FAILED") else "agent"
+        self._log(f"\nAgent: {result}\n", tag)
+        self._log("─" * 60 + "\n", "step")
+        self._set_busy(False)
+        self.entry.focus()
+
+
+# ─── Entry point ─────────────────────────────────────────────────────────────
 
 def main():
     print("=" * 62)
@@ -142,7 +396,6 @@ def main():
     print("    3. ollama serve")
     print()
 
-    # Set up voice if enabled
     voice_device  = config.VOICE_DEVICE
     whisper_model = None
     if config.VOICE_ENABLED:
@@ -150,32 +403,9 @@ def main():
             voice_device = _detect_mic()
         whisper_model = _load_whisper()
 
-    print("\nReady. Describe a task (or type 'exit').")
-    print("Example: Open VS Code, find my latest Python project, run it,")
-    print("         and tell me if there are any errors.\n")
-
-    while True:
-        try:
-            if config.VOICE_ENABLED and whisper_model:
-                task = _listen(whisper_model, voice_device)
-                if task:
-                    print(f"Task: {task}")
-            else:
-                task = input("Task> ").strip()
-        except (EOFError, KeyboardInterrupt):
-            break
-
-        if not task:
-            continue
-        if task.lower() in ("exit", "quit"):
-            break
-
-        print()
-        result = run_task(task)
-        print(f"\n{result}\n")
-        print("─" * 62)
-
-    print("Goodbye.")
+    root = tk.Tk()
+    AgentGUI(root, whisper_model, voice_device)
+    root.mainloop()
 
 
 if __name__ == "__main__":

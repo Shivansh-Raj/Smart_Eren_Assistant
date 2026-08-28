@@ -101,23 +101,54 @@ actions/click_control.py  click UI elements by visible text
 
 # Local Desktop Agent — v2
 
-V2 replaces the rule-based parser with a **local vision LLM** (Ollama) that can see the screen and plan multi-step tasks. You describe a goal in plain language; the agent autonomously screenshots, reasons, acts, and verifies in a loop until done.
+V2 uses a **hybrid execution engine**: common commands are handled instantly by a pattern matcher (no LLM), and only genuinely complex multi-step tasks fall back to a local LLM via Ollama. The GUI is a Tkinter desktop window with text and voice input.
 
 No cloud APIs. No paid subscriptions. Runs entirely on your machine.
 
-## What V2 can do
+## How it works — two tiers
 
-| Example task | What happens |
+```
+Your command
+    │
+    ▼
+Tier 1: Pattern matcher   ──── matches? ──── instant result (no LLM)
+    │ no match
+    ▼
+Tier 2: Ollama LLM loop   ──── ReAct: OCR screen → LLM → tool → repeat
+```
+
+**Tier 1 (instant)** handles ~80% of everyday commands with zero LLM involvement — no 30-60 second wait. Tier 2 is the fallback for tasks that need reasoning or multiple steps.
+
+## Commands that work instantly (Tier 1)
+
+| What you say | What happens |
 |---|---|
-| `Open VS Code and run my latest Python file` | Finds VS Code, opens it, navigates to recent files, opens terminal, runs |
-| `Search for "meeting notes" in my Documents folder` | Searches the filesystem, opens results |
-| `Fill in the form at [URL] with my name and email` | Opens browser, finds fields by text, types values |
-| `Find all Python files in my project and list any import errors` | Reads files, runs them, reports errors |
-| `Take a screenshot and tell me what app is in focus` | Screenshot → OCR/analysis → answer |
-| `Copy the text from the error dialog and save it to a file` | Finds dialog, OCR's text, creates file |
-| Any multi-step desktop task | Plan → act → verify, up to 25 steps |
+| `copy from this region and paste into notepad` | Drag-select region → OCR → open notepad → paste |
+| `copy from this area` | Drag-select → OCR → clipboard only |
+| `paste into chrome` | Focus app → Ctrl+V |
+| `open notepad` | Launch app by name |
+| `close chrome` | Alt+F4 the window |
+| `type hello world` | Types the text at cursor |
+| `press ctrl+s` | Sends the keyboard shortcut |
+| `click Submit` | OCR screen → find text → click its center |
+| `scroll down 3` | Scroll 3 clicks at screen center |
+| `screenshot` / `what's on screen` | OCR and return all visible text |
+| `list open windows` | List all visible window titles |
+| `list files in my project` | List folder contents with sizes |
+| `show files in desktop` | Same — alias resolves to `~/Desktop` |
+| `find python files in my project` | Depth-limited search, skips junk dirs |
+| `find python files and list import errors` | Same + py_compile check on each file |
 
-V2 also supports all V1 voice and text input modes.
+## Commands that use the LLM (Tier 2)
+
+Multi-step or open-ended tasks that don't match a known pattern:
+
+- `Open VS Code, go to recent files, and open the last project`
+- `Find the error in the terminal and fix it in the editor`
+- `Fill in this form and click Submit`
+- Any task requiring visual reasoning or planning across multiple steps (up to 15 steps)
+
+> **Performance note:** Each LLM step takes 30–60 seconds on CPU-only hardware (Intel integrated GPU). Keep Tier 2 tasks for when you genuinely need the reasoning loop.
 
 ## Setup
 
@@ -125,26 +156,21 @@ V2 also supports all V1 voice and text input modes.
 
 Download from [https://ollama.com](https://ollama.com) and run the installer.
 
-### 2. Pull a vision model
+### 2. Pull a model
 
-By default Ollama stores models on C drive. To download to a different drive, set `OLLAMA_MODELS` first:
+By default Ollama stores models on C drive. To use a different drive:
 
 ```powershell
-# One-time (current session only)
-$env:OLLAMA_MODELS = "D:\ollama-models"
-
-# Permanent (survives reboots) — then restart your terminal
+# Permanent — restart terminal after
 [System.Environment]::SetEnvironmentVariable("OLLAMA_MODELS", "D:\ollama-models", "User")
 ```
 
-Then pull the model (~7 GB):
+Then pull:
 
 ```
-ollama pull llama3.2-vision
+ollama pull llava:7b
 ollama serve
 ```
-
-`llama3.2-vision` is the recommended model. See the table below for alternatives.
 
 ### 3. Install Python dependencies
 
@@ -160,30 +186,59 @@ Same requirements.txt as V1, with `ollama==0.6.2` added.
 python v2/main.py
 ```
 
+A Tkinter window opens. Type a command and press Enter (or Send), or click the microphone button to speak.
+
 ## Choosing a model
 
 Change `OLLAMA_MODEL` in [v2/config.py](v2/config.py):
 
-| Model | Size | Notes |
-|---|---|---|
-| `llama3.2-vision` | ~7 GB | Default — strong reasoning, full vision |
-| `llava:13b` | ~8 GB | Alternative vision model |
-| `llava:7b` | ~4 GB | Lighter, less accurate |
-| `minicpm-v` | ~5 GB | Fast, handles dense UIs |
+| Model | Size | Works? | Notes |
+|---|---|---|---|
+| `llava:7b` | ~4 GB | Yes — default | Best balance on CPU-only hardware |
+| `llava:13b` | ~8 GB | Yes | Better reasoning, slower |
+| `moondream` | ~1 GB | Partial | Fast but poor JSON instruction following |
+| `llama3.2-vision` | ~7 GB | No | Blocked by Ollama mllama bug (as of 0.32.x) |
 
-Any Ollama model with vision support works. Pull with `ollama pull <model-name>`.
+Set `VISION_MODE = False` (the default) to send OCR text instead of images — much faster on CPU since images don't get encoded and sent to the model.
 
 ## Tuning
 
 All settings are in [v2/config.py](v2/config.py):
 
 ```python
-OLLAMA_HOST          = "http://localhost:11434"
-OLLAMA_MODEL         = "llama3.2-vision"
-MAX_STEPS            = 25          # max actions per task
-STEP_PAUSE_SECS      = 0.4         # delay between actions
-SCREENSHOT_MAX_WIDTH = 1280        # resize screenshots before sending to LLM
-MAX_FILE_READ_LINES  = 200         # max lines read per file
+OLLAMA_HOST            = "http://localhost:11434"
+OLLAMA_MODEL           = "llava:7b"
+VISION_MODE            = False       # True = send screenshots; False = OCR text (faster on CPU)
+MAX_STEPS              = 15          # LLM loop step cap
+STEP_PAUSE_SECS        = 0.3
+SCREENSHOT_MAX_WIDTH   = 768         # resize before sending to LLM
+MAX_CONSECUTIVE_ERRORS = 3           # abort if LLM keeps producing bad output
+MAX_FILE_READ_LINES    = 200
+FILE_SEARCH_MAX_DEPTH  = 5
+FILE_SEARCH_MAX_FILES  = 200
+FILE_SEARCH_SKIP_DIRS  = {".git", "node_modules", "__pycache__", "AppData", ...}
+```
+
+## Location aliases
+
+Voice commands need short, speakable folder names. The agent resolves these at runtime — nothing hardcoded:
+
+| What you say | Resolves to |
+|---|---|
+| `desktop` | `~/Desktop` |
+| `documents` | `~/Documents` |
+| `downloads` | `~/Downloads` |
+| `my project` / `this project` | Nearest `.git` root above cwd |
+| `my vs code project` | Most recently opened VS Code workspace |
+| `D:\some\path` | The literal path (explicit paths take priority) |
+| *(anything else)* | Dialog asks you to type the path |
+
+Add custom aliases in `config.py → LOCATION_ALIASES`:
+
+```python
+LOCATION_ALIASES = {
+    "college project": r"D:\Documents\College_DTU\Smart_Eren",
+}
 ```
 
 ## Available tools (21)
@@ -204,51 +259,57 @@ MAX_FILE_READ_LINES  = 200         # max lines read per file
 | `open_application` | Launch an application by name |
 | `focus_window` | Bring a window to the foreground |
 | `list_windows` | List all visible window titles |
-| `run_command` | Run a terminal command (safe commands auto-approved; others prompt) |
+| `run_command` | Run a terminal command (safe list auto-approved; others prompt) |
 | `find_file` | Recursively search for files by name pattern |
 | `list_recent_files` | List recently modified files in a directory |
 | `read_file` | Read the contents of a file |
 | `get_clipboard` | Read the clipboard |
 | `set_clipboard` | Write text to the clipboard |
-| `ask_user` | Pause and ask the user a question (used before destructive actions) |
+| `ask_user` | Pause and ask the user a question |
 
 ## Architecture
 
 ```
-v2/main.py       entry point — voice/text input, prints progress
-v2/agent.py      ReAct loop — LLM → JSON → tool → screenshot → repeat
-v2/tools.py      21 tool implementations + TOOL_SCHEMAS for the system prompt
-v2/history.py    tracks action history to prevent repeating failed actions
-v2/config.py     Ollama host/model, step limits, file/command safety settings
+v2/main.py       Tkinter GUI — chat area, Send button, Voice button, status bar
+v2/agent.py      Hybrid engine: Tier 1 pattern matcher → Tier 2 Ollama LLM loop
+v2/tools.py      21 tool implementations + TOOL_SCHEMAS for LLM system prompt
+v2/history.py    Tracks action history to block repeated failed actions
+v2/config.py     All tunables — model, step limits, file search, aliases
 ```
 
-**How the loop works:**
-1. Take a screenshot of the current screen
-2. Send screenshot + task + action history to Ollama
+**Tier 2 LLM loop:**
+1. OCR the screen (or take a screenshot if VISION_MODE=True)
+2. Send task + action history + screen state to Ollama
 3. LLM responds with `{"thought": "...", "tool": "...", "args": {...}}`
 4. Execute the tool
-5. Take a new screenshot to verify the result
-6. Repeat until LLM signals `tool: "done"` or `tool: "failed"`, or MAX_STEPS is reached
+5. Re-OCR the screen, repeat
+6. Loop ends on `tool: "done"`, `tool: "failed"`, or after MAX_STEPS
+
+**LLM guard rails:**
+- Rejects `done` if no real action was taken yet
+- Blocks any tool called 3 times in a row with the same args
+- Aborts after `MAX_CONSECUTIVE_ERRORS` bad/empty responses
 
 ## Terminal safety
 
-`run_command` checks the command against a safe-prefix whitelist before executing:
+`run_command` checks the command against a safe-prefix whitelist:
 
 ```
 python, pip, git, dir, ls, echo, type, cat, cd, pwd, where, node, npm, code
 ```
 
-Any command not on the list triggers a confirmation prompt. You can extend the whitelist in `v2/config.py → SAFE_COMMAND_PREFIXES`.
+Anything else triggers a confirmation prompt. Extend the list in `v2/config.py → SAFE_COMMAND_PREFIXES`.
 
 ## V1 vs V2
 
 | | V1 | V2 |
 |---|---|---|
-| Parser | Rule-based regex | Local vision LLM (Ollama) |
-| Task complexity | Single commands | Multi-step goals |
-| Screen understanding | OCR text only | Full visual (screenshots + OCR) |
+| Parser | Rule-based regex | Hybrid: instant pattern matcher + LLM fallback |
+| Task complexity | Single commands | Multi-step goals (Tier 2) |
+| Screen understanding | OCR text only | OCR text (default) or full vision screenshots |
 | Click targeting | By visible text | By text or visual position |
 | File/terminal access | No | Yes (with safety checks) |
-| Planning | None | ReAct loop with history |
-| LLM required | No | Yes (Ollama, local, free) |
+| Planning | None | ReAct loop with history (Tier 2 only) |
+| LLM required | No | Only for complex tasks |
+| UI | Terminal loop | Tkinter GUI with voice support |
 | Entry point | `python main.py` | `python v2/main.py` |

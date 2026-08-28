@@ -1,0 +1,77 @@
+[
+  {"command": "list files in my project",                  "intent": "LIST_FILES",         "layer": "L1"},
+  {"command": "show me all the files in my project",       "intent": "LIST_FILES",         "layer": "L1"},
+  {"command": "tell me all the files present in my folder","intent": "LIST_FILES",         "layer": "L1"},
+  {"command": "what files are in the desktop folder",      "intent": "LIST_FILES",         "layer": "L1"},
+  {"command": "display contents of my downloads",         "intent": "LIST_FILES",         "layer": "L1"},
+  {"command": "lsit files in my project",                  "intent": "LIST_FILES",         "layer": "L2"},
+  {"command": "shwo me files in desktop",                  "intent": "LIST_FILES",         "layer": "L2"},
+  {"command": "tell me everything inside this directory",  "intent": "LIST_FILES",         "layer": "L3"},
+  {"command": "what's inside my documents folder",         "intent": "LIST_FILES",         "layer": "L3"},
+  {"command": "enumerate all items in my project",         "intent": "LIST_FILES",         "layer": "L3"},
+
+  {"command": "find python files in my project",           "intent": "FIND_PYTHON_FILES",  "layer": "L1"},
+  {"command": "find all python files",                     "intent": "FIND_PYTHON_FILES",  "layer": "L1"},
+  {"command": "find python files and list import errors",  "intent": "FIND_PYTHON_FILES",  "layer": "L1"},
+  {"command": "find python files in D:\\Projects\\app",   "intent": "FIND_PYTHON_FILES",  "layer": "L1"},
+  {"command": "find pyhton files in my project",           "intent": "FIND_PYTHON_FILES",  "layer": "L2"},
+  {"command": "locate all .py files in my project",        "intent": "FIND_PYTHON_FILES",  "layer": "L3"},
+
+  {"command": "open chrome",                               "intent": "OPEN_APP",           "layer": "L1"},
+  {"command": "open notepad",                              "intent": "OPEN_APP",           "layer": "L1"},
+  {"command": "open vscode",                               "intent": "OPEN_APP",           "layer": "L1"},
+  {"command": "open chorme",                               "intent": "OPEN_APP",           "layer": "L2"},
+  {"command": "launch the browser",                        "intent": "OPEN_APP",           "layer": "L3"},
+  {"command": "start up notepad for me",                   "intent": "OPEN_APP",           "layer": "L3"},
+
+  {"command": "close chrome",                              "intent": "CLOSE_APP",          "layer": "L1"},
+  {"command": "close notepad",                             "intent": "CLOSE_APP",          "layer": "L1"},
+  {"command": "cloze chrome",                              "intent": "CLOSE_APP",          "layer": "L2"},
+  {"command": "shut down the browser",                     "intent": "CLOSE_APP",          "layer": "L3"},
+
+  {"command": "type hello world",                          "intent": "TYPE_TEXT",          "layer": "L1"},
+  {"command": "write some text here",                      "intent": "TYPE_TEXT",          "layer": "L1"},
+  {"command": "press ctrl s",                              "intent": "PRESS_KEY",          "layer": "L1"},
+  {"command": "press enter",                               "intent": "PRESS_KEY",          "layer": "L1"},
+  {"command": "hit ctrl c",                                "intent": "PRESS_KEY",          "layer": "L2"},
+  {"command": "send a ctrl v keystroke",                   "intent": "PRESS_KEY",          "layer": "L3"},
+
+  {"command": "click submit",                              "intent": "CLICK",              "layer": "L1"},
+  {"command": "click on the ok button",                    "intent": "CLICK",              "layer": "L1"},
+  {"command": "clikc the cancel button",                   "intent": "CLICK",              "layer": "L2"},
+  {"command": "tap on the save button",                    "intent": "CLICK",              "layer": "L3"},
+
+  {"command": "scroll down",                               "intent": "SCROLL",             "layer": "L1"},
+  {"command": "scroll up 3",                               "intent": "SCROLL",             "layer": "L1"},
+  {"command": "scrool down",                               "intent": "SCROLL",             "layer": "L2"},
+  {"command": "go down the page",                          "intent": "SCROLL",             "layer": "L3"},
+
+  {"command": "screenshot",                                "intent": "SCREENSHOT",         "layer": "L1"},
+  {"command": "what's on the screen",                      "intent": "SCREENSHOT",         "layer": "L1"},
+  {"command": "screenshoot",                               "intent": "SCREENSHOT",         "layer": "L2"},
+  {"command": "show me what is currently open",            "intent": "SCREENSHOT",         "layer": "L3"},
+
+  {"command": "list open windows",                         "intent": "LIST_WINDOWS",       "layer": "L1"},
+  {"command": "what windows are open",                     "intent": "LIST_WINDOWS",       "layer": "L1"},
+  {"command": "lits open windows",                         "intent": "LIST_WINDOWS",       "layer": "L2"},
+  {"command": "which programs are currently running",      "intent": "LIST_WINDOWS",       "layer": "L3"},
+
+  {"command": "copy from this region and paste into notepad", "intent": "COPY_PASTE_REGION", "layer": "L1"},
+  {"command": "copy text from this area",                  "intent": "COPY_REGION",        "layer": "L1"},
+  {"command": "paste into notepad",                        "intent": "PASTE_INTO_APP",     "layer": "L1"},
+
+  {"command": "open vscode go to recent files and open last project", "intent": "COMPLEX", "layer": "L4"},
+  {"command": "find the bug in the terminal and fix it in the editor", "intent": "COMPLEX", "layer": "L4"},
+  {"command": "take a screenshot and tell me what's wrong", "intent": "COMPLEX",           "layer": "L4"},
+
+  {"command": "go to youtube and search for lo-fi music",            "intent": "COMPLEX",  "layer": "L3"},
+  {"command": "open youtube and play something relaxing",            "intent": "COMPLEX",  "layer": "L3"},
+  {"command": "navigate to google and search for the weather",       "intent": "COMPLEX",  "layer": "L3"},
+  {"command": "go to gmail and check my emails",                     "intent": "COMPLEX",  "layer": "L3"},
+  {"command": "open spotify website and play music",                 "intent": "COMPLEX",  "layer": "L4"},
+  {"command": "copy the price from amazon and paste it into notepad","intent": "COMPLEX",  "layer": "L4"},
+  {"command": "get the top result from google and type it here",     "intent": "COMPLEX",  "layer": "L4"},
+
+  {"command": "zxqwerty bloop bloop",                      "intent": "UNKNOWN",            "layer": "L4"},
+  {"command": "what is 2 plus 2",                          "intent": "UNKNOWN",            "layer": "L4"}
+]

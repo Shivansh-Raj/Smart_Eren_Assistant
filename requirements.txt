@@ -25,3 +25,14 @@ numpy
 
 # V2 — LLM orchestration (local, free via Ollama)
 ollama==0.6.2
+
+# V3 — additional routing layers (optional but recommended)
+rapidfuzz>=3.6.0            # L2 fuzzy router (typo tolerance)
+sentence-transformers>=2.7  # L3 semantic router (paraphrase matching, ~80 MB model)
+
+# V3 extension — browser automation
+playwright>=1.44            # Playwright for Chromium (after pip install: run `playwright install chromium`)
+
+# V3 extension — LangGraph state machine (optional; hand-rolled fallback built-in)
+langgraph>=0.2              # Plan→Execute→Verify state machine with checkpointing
+langchain-ollama>=0.1       # LangChain wrapper for Ollama (used by LangGraph nodes)
